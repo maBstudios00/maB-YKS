@@ -326,7 +326,7 @@ function switchView(v){
   try{
     window.scrollTo(0,0);
     if(window.matchMedia&&window.matchMedia('(max-width: 760px)').matches){
-      const main=$('main');if(main&&main.scrollIntoView)main.scrollIntoView({block:'start',behavior:'auto'});
+      if(document.body.scrollIntoView)document.body.scrollIntoView({block:'start',behavior:'auto'});
     }
   }catch(e){}
 }

@@ -114,6 +114,13 @@ input[type=checkbox]{accent-color:var(--gold)}
 [data-theme=obsidian] .hero:after{animation:gold-glow 5s ease-in-out infinite alternate}
 @keyframes gold-glow{from{opacity:.55;transform:scale(.96)}to{opacity:1;transform:scale(1.06)}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+@media(max-width:760px){
+  .shell{padding-bottom:16px}
+  .nav{position:static;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 0 14px;border:0;background:transparent}
+  .nav button{min-width:0;flex-direction:row;gap:5px;justify-content:center;padding:9px 3px;font-size:12px;border:1px solid var(--line)}
+  .nav i{font-size:16px}
+  .layout{padding:12px 0 0;min-height:0}
+}
 </style>
 </head>
 <body>
@@ -360,7 +367,7 @@ function switchView(v){
   try{
     window.scrollTo(0,0);
     if(window.matchMedia&&window.matchMedia('(max-width: 760px)').matches){
-      const main=$('main');if(main&&main.scrollIntoView)main.scrollIntoView({block:'start',behavior:'auto'});
+      if(document.body.scrollIntoView)document.body.scrollIntoView({block:'start',behavior:'auto'});
     }
   }catch(e){}
 }
