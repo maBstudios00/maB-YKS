@@ -141,6 +141,13 @@ function liveRemaining(){return Math.max(0,Math.ceil(timer.remaining-(timer.star
 function rowSeconds(r){return (Number(r.sec)||0)+(r.at?Math.max(0,Math.floor((Date.now()-r.at)/1000)):0);}
 function daySeconds(k){let total=rows(k).reduce((n,r)=>n+rowSeconds(r),0);if(timer.started&&timer.mode==='work'){const f=findTask(timer.task);if(f&&f.day===k)total+=Math.max(0,timer.remaining-liveRemaining());}return total;}
 function duration(s){s=Math.max(0,Math.floor(s||0));const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?(h+' sa '+String(m).padStart(2,'0')+' dk'):m+' dk';}
+function studyTotalText(s){
+  s=Math.max(0,Math.floor(s||0));
+  return Math.floor(s/3600)+' sa '+String(Math.floor(s%3600/60)).padStart(2,'0')+' dk '+String(s%60).padStart(2,'0')+' sn';
+}
+function studyTotalNode(day,tag,cls){
+  const n=E(tag,cls,studyTotalText(daySeconds(day)));n.dataset.totalDay=day;return n;
+}
 function clockText(s){s=Math.max(0,Math.ceil(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');}
 function openDialog(title,content){
   const d=$('dialog'),body=$('dialogBody');body.replaceChildren();
@@ -248,14 +255,13 @@ function taskNode(r,day,compact){
   return append(n,check,info,a);
 }
 function goldToday(m){
-  const k=today(),sec=daySeconds(k),goal=Math.max(1,Number(S.dailyGoal)||180)*60,done=rows(k).filter(r=>r.d).length;
+  const k=today(),done=rows(k).filter(r=>r.d).length;
   m.append(intro('Bugün','Gününü planla, odaklan ve ilerlemeni gör.',dateLabel(k)));
   const hero=E('div','hero'),left=E('div'),right=E('div');
   const days=validDay(S.target)?Math.round((fromKey(S.target)-fromKey(k))/86400000):null;
   append(left,E('div','eyebrow','YKS hedefi'),E('h2','',days==null?'Hedef tarihi belirle':days>=0?days+' gün kaldı':'Hedef tarihi geçti'),E('p','',validDay(S.target)?dateLabel(S.target):'Ayarlar bölümünden tarih seç.'));
-  append(right,E('h3','','Günlük hedef'));const meter=E('div','meter'),fill=E('span');fill.style.width=Math.min(100,sec/goal*100)+'%';meter.append(fill);
-  append(right,meter,E('small','',duration(sec)+' / '+duration(goal)));append(hero,left,right);m.append(hero);
-  const metrics=E('div','metrics');append(metrics,metric('Çalışma',duration(sec)),metric('Tamamlanan',done+'/'+rows(k).length),metric('Seri',streak()+' gün'));m.append(metrics);
+  append(right,E('h3','','Bugün toplam çalışma'),studyTotalNode(k,'strong','today-total'));append(hero,left,right);m.append(hero);
+  const metrics=E('div','metrics');append(metrics,metric('Oturum',rows(k).length),metric('Tamamlanan',done+'/'+rows(k).length),metric('Seri',streak()+' gün'));m.append(metrics);
   const card=E('section','card');card.append(heading('Günün planı',B('+ Çalışma ekle','primary',()=>newTask(k,null,false))));
   if(!rows(k).length){const empty=E('div','empty','Bugün için henüz çalışma eklenmedi.');empty.append(B('İlk çalışmanı ekle','ghost',()=>newTask(k,null,false)));card.append(empty);}
   else rows(k).forEach(r=>card.append(taskNode(r,k,false)));
@@ -268,24 +274,23 @@ function agendaCard(k){
   return card;
 }
 function progressCard(k){
-  const c=E('section','card'),sec=daySeconds(k),goal=(Number(S.dailyGoal)||180)*60;
-  append(c,heading('Günlük ilerleme'),E('p','hint',duration(sec)+' / '+duration(goal)));
-  const meter=E('div','meter'),fill=E('span');fill.style.width=Math.min(100,sec/goal*100)+'%';meter.append(fill);c.append(meter);return c;
+  const c=E('section','card');
+  append(c,heading('Bugün toplam çalışma'),studyTotalNode(k,'strong','today-total'));return c;
 }
 function auroraToday(m){
-  const k=today(),sec=daySeconds(k),goal=(Number(S.dailyGoal)||180)*60;
+  const k=today(),done=rows(k).filter(r=>r.d).length;
   m.append(intro('Odak alanın','Çalışma ritmini tek ekrandan yönet.',dateLabel(k)));
   const hero=E('section','flow-hero'),copy=E('div'),orb=E('div','flow-orb');
   append(copy,E('div','eyebrow','Odak seansı'),E('h2','',S.workMinutes+' dakikalık çalışma'),E('p','','Bir plan seçerek zamanlayıcıyı başlat.'),B('Odak alanına git →','primary',()=>switchView('focus')));
-  append(orb,E('strong','',Math.min(100,Math.round(sec/goal*100))+'%'),E('small','','Günlük hedef'));append(hero,copy,orb);m.append(hero);
+  append(orb,E('strong','',done+'/'+rows(k).length),E('small','','Tamamlanan'));append(hero,copy,orb);m.append(hero);
   const pair=E('div','flow-grid');pair.append(agendaCard(k),progressCard(k));m.append(pair);
-  const metrics=E('div','metrics');append(metrics,metric('Çalışma',duration(sec)),metric('Tamamlanan',rows(k).filter(r=>r.d).length+'/'+rows(k).length),metric('Seri',streak()+' gün'));m.append(metrics);
+  const metrics=E('div','metrics');append(metrics,metric('Oturum',rows(k).length),metric('Tamamlanan',done+'/'+rows(k).length),metric('Seri',streak()+' gün'));m.append(metrics);
 }
 function paperToday(m){
   const k=today();m.append(intro('Günlük ajanda','Bugünün çalışmalarını sıraya koy ve tamamladıklarını işaretle.',dateLabel(k)));
   const layout=E('div','paper-grid'),left=E('div'),right=E('div');
-  const note=E('section','card paper-note');append(note,E('div','eyebrow','Günün özeti'),E('h2','',duration(daySeconds(k))),E('p','hint','Çalışılan süre'),E('div','divider'),E('h3','',rows(k).filter(r=>r.d).length+' / '+rows(k).length+' tamamlandı'));
-  left.append(agendaCard(k));right.append(note,progressCard(k));
+  const note=E('section','card paper-note');append(note,E('div','eyebrow','Bugün toplam çalışma'),studyTotalNode(k,'h2','today-total'),E('div','divider'),E('h3','',rows(k).filter(r=>r.d).length+' / '+rows(k).length+' tamamlandı'));
+  left.append(agendaCard(k));right.append(note);
   const next=E('section','card');next.append(heading('Yarın',B('+','iconbtn',()=>newTask(shift(k,1),null,false))));
   const tomorrow=rows(shift(k,1));if(!tomorrow.length)next.append(E('p','hint','Henüz plan yok.'));else tomorrow.forEach(r=>next.append(E('p','hint',r.t+(r.k?' · '+r.k:''))));
   right.append(next);layout.append(left,right);m.append(layout);
@@ -400,6 +405,7 @@ setInterval(()=>{
   document.querySelectorAll('[data-watch-id]').forEach(n=>{
     const f=findTask(n.dataset.watchId);if(f)n.textContent=watchText(rowSeconds(f.row));
   });
+  document.querySelectorAll('[data-total-day]').forEach(n=>{n.textContent=studyTotalText(daySeconds(n.dataset.totalDay));});
 },1000);
 if(typeof startCloud==='function')startCloud();
 if('serviceWorker' in navigator && (location.hostname.endsWith('.github.io')||location.hostname==='127.0.0.1')){
