@@ -154,8 +154,9 @@ function syncNow(){
         const merged=mergeStudy(remote,sent,S);
         const changed=!equal(merged,S);
         S=merged;cloudBase=remote;
-        localStorage.setItem('yks',JSON.stringify(S));localStorage.setItem(CLOUD_BASE_KEY,JSON.stringify(cloudBase));
-        cloudBusy=false;status('Google Drive ile eşitlendi');
+        let cached=true;
+        try{localStorage.setItem('yks',JSON.stringify(S));localStorage.setItem(CLOUD_BASE_KEY,JSON.stringify(cloudBase));}catch(e){cached=false;}
+        cloudBusy=false;status(cached?'Google bulutu ile eşitlendi':'Google bulutu ile eşitlendi · yerel kayıt kullanılamıyor',!cached);
         if(changed)render();
         if(cloudDirty||!equal(S,remote))scheduleCloud();
       };
@@ -169,7 +170,7 @@ function startCloud(){
   if(!cloudAvailable()){status('Bu cihazda kayıtlı · eşitleme kapalı',true);return;}
   try{cloudBase=normalize(JSON.parse(localStorage.getItem(CLOUD_BASE_KEY)||'{}'));}catch(e){cloudBase=defaults();}
   cloudReady=true;syncNow();
-  setInterval(syncNow,30000);
+  setInterval(function(){if(!document.hidden)syncNow();},60000);
   window.addEventListener('focus',syncNow);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)syncNow();});
 }
