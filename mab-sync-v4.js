@@ -1,17 +1,17 @@
 function clone(x) { return JSON.parse(JSON.stringify(x)); }
 function defaults() {
-  return {version:2,updated:0,topics:{},items:{},extraTopics:{},target:'2027-06-19',workMinutes:50,breakMinutes:10,dailyGoal:180,weeklyGoal:1260,soundEffects:true,visualEffects:true};
+  return {version:2,updated:0,topics:{},items:{},extraTopics:{},practiceAnswers:{},practiceResults:{},target:'2027-06-19',workMinutes:50,breakMinutes:10,dailyGoal:180,weeklyGoal:1260,soundEffects:true,visualEffects:true};
 }
 function equal(a,b) { return JSON.stringify(a)===JSON.stringify(b); }
 function normalize(input) {
   var s=Object.assign(defaults(),input||{});
   s.version=2;
   s.soundEffects=s.soundEffects!==false;s.visualEffects=s.visualEffects!==false;
-  ['topics','items','extraTopics'].forEach(function(k){if(!s[k] || typeof s[k]!=='object' || Array.isArray(s[k])) s[k]={};});
+  ['topics','items','extraTopics','practiceAnswers','practiceResults'].forEach(function(k){if(!s[k] || typeof s[k]!=='object' || Array.isArray(s[k])) s[k]={};});
   Object.keys(s.items).forEach(function(day){
     if(!Array.isArray(s.items[day])) {delete s.items[day];return;}
     s.items[day]=s.items[day].filter(function(r){return r && typeof r==='object';}).map(function(r,i){
-      return Object.assign({},r,{id:r.id||('legacy-'+day+'-'+i),t:String(r.t||'Diğer'),k:String(r.k||''),b:String(r.b||''),d:!!r.d,sec:Math.max(0,Number(r.sec)||0),at:Number(r.at)||0});
+      return Object.assign({},r,{id:r.id||('legacy-'+day+'-'+i),t:String(r.t||'Diğer'),k:String(r.k||''),b:String(r.b||''),d:!!r.d,sec:Math.max(0,Number(r.sec)||0),at:Number(r.at)||0,goalSec:Math.max(60,Math.min(86400,Number(r.goalSec)||Number(s.workMinutes)*60||3000)),goalNotified:!!r.goalNotified});
     });
   });
   return s;
@@ -27,7 +27,7 @@ function mergeStudy(remote,base,local) {
   remote=normalize(remote);base=normalize(base);local=normalize(local);
   var result=clone(remote);
   ['target','workMinutes','breakMinutes','dailyGoal','weeklyGoal','soundEffects','visualEffects'].forEach(function(k){if(!equal(local[k],base[k])) result[k]=local[k];});
-  ['topics','extraTopics'].forEach(function(group){
+  ['topics','extraTopics','practiceAnswers','practiceResults'].forEach(function(group){
     var r=remote[group],b=base[group],l=local[group];
     Object.keys(Object.assign({},b,l)).forEach(function(k){
       if(!equal(l[k],b[k])) {if(l[k]==null) delete result[group][k];else result[group][k]=clone(l[k]);}
@@ -66,11 +66,12 @@ function syncNow(){
         const merged=mergeStudy(remote,sent,S);
         const changed=!equal(merged,S);
         S=merged;cloudBase=remote;
+        const nativeChanged=typeof applyNativeEvent==='function'&&applyNativeEvent();
         const reconciled=typeof reconcileWatches==='function'&&reconcileWatches();
         let cached=true;
         try{localStorage.setItem('yks',JSON.stringify(S));localStorage.setItem(CLOUD_BASE_KEY,JSON.stringify(cloudBase));}catch(e){cached=false;}
         cloudBusy=false;status(cached?'Google bulutu ile eşitlendi':'Google bulutu ile eşitlendi · yerel kayıt kullanılamıyor',!cached);
-        if(changed||reconciled)render();
+        if(changed||reconciled||nativeChanged)render();
         if(cloudDirty||reconciled||!equal(S,remote))scheduleCloud();
       };
       if($('dialog').open){$('dialog').addEventListener('close',apply,{once:true});}else apply();
@@ -88,6 +89,82 @@ function startCloud(){
   document.addEventListener('visibilitychange',function(){if(!document.hidden)syncNow();});
 }
 
+const NATIONAL_DAYS={
+  '01-01':'Yılbaşı','04-23':'Ulusal Egemenlik ve Çocuk Bayramı','05-01':'Emek ve Dayanışma Günü',
+  '05-19':'Atatürk’ü Anma, Gençlik ve Spor Bayramı','07-15':'Demokrasi ve Millî Birlik Günü',
+  '08-30':'Zafer Bayramı','10-28':'Cumhuriyet Bayramı arifesi','10-29':'Cumhuriyet Bayramı'
+};
+// 2027 dates follow the published Turkish holiday and religious calendar.
+const RELIGIOUS_DAYS={
+  '2027-01-04':'Miraç Kandili','2027-01-22':'Berat Kandili','2027-02-08':'Ramazan başlangıcı',
+  '2027-03-05':'Kadir Gecesi','2027-03-08':'Ramazan Bayramı arifesi',
+  '2027-03-09':'Ramazan Bayramı','2027-03-10':'Ramazan Bayramı','2027-03-11':'Ramazan Bayramı',
+  '2027-05-15':'Kurban Bayramı arifesi','2027-05-16':'Kurban Bayramı','2027-05-17':'Kurban Bayramı',
+  '2027-05-18':'Kurban Bayramı','2027-05-19':'Kurban Bayramı','2027-06-06':'Hicrî yılbaşı',
+  '2027-06-15':'Aşure Günü','2027-08-13':'Mevlid Kandili','2027-11-29':'Üç ayların başlangıcı',
+  '2027-12-02':'Regaib Kandili','2027-12-24':'Miraç Kandili'
+};
+function specialDays(day){
+  return [NATIONAL_DAYS[day.slice(5)],RELIGIOUS_DAYS[day]].filter(Boolean);
+}
+
+// Versioned daily sets. Dates and question IDs stay stable for saved answers.
+const PRACTICE_START='2026-12-28';
+const FIRST_SET=[
+  ['Biyoloji','TYT','Enzimler','Kolay','Sıcaklık ve pH sabitken substrat miktarı artırılıyor. Enzim miktarı sabittir. Tepkime hızı nasıl değişir?',['Sürekli azalır','Önce artar, sonra maksimum değerde sabitlenir','Enzimler tükendiği için durur','Enzim yapısı zorunlu olarak bozulur','Substrattan bağımsızdır'],1,'Enzimlerin aktif bölgeleri doldukça hız doygunluğa ulaşır.'],
+  ['Kimya','TYT','Periyodik özellikler','Kolay','Atom numaraları X = 11, Y = 16 ve Z = 17 olan atomların yarıçapları nasıl sıralanır?',['X > Y > Z','Z > Y > X','Y > X > Z','X > Z > Y','Y > Z > X'],0,'Aynı periyotta soldan sağa etkin çekirdek yükü artar ve yarıçap küçülür.'],
+  ['Fizik','TYT','Düzgün çembersel hareket','Orta','Sürtünmesiz yatay düzlemde sabit süratle çembersel hareket yapan cisim için hangi ifadeler doğrudur? I. Sürat sabittir. II. Hız vektörü sabittir. III. Net kuvvet sıfırdan farklıdır.',['Yalnız I','Yalnız II','I ve II','I ve III','I, II ve III'],3,'Hızın yönü değişir. Merkezcil net kuvvet sıfır değildir.'],
+  ['Matematik','TYT','Denklemler','Orta','x ve y pozitif tam sayılar olmak üzere 2x + 3y = 19 denklemini sağlayan kaç sıralı ikili vardır?',['1','2','3','4','5'],2,'y = 1, 3, 5 için sırasıyla x = 8, 5, 2 bulunur.'],
+  ['Biyoloji','AYT','Bağlı genler','Orta-zor','AB/ab dizilişindeki iki bağlı gen için test çaprazlamasında 1000 yavrunun 410’u AB, 390’ı ab, 100’ü Ab ve 100’ü aB fenotipindedir. Genler arası uzaklık yaklaşık kaç harita birimidir?',['10','15','20','40','50'],2,'Rekombinant oranı (100 + 100) / 1000 = %20 olduğundan uzaklık yaklaşık 20 harita birimidir.'],
+  ['Kimya','AYT','Elektrokimya','Zor','Zn ve Cu elektrotlu galvanik pilde indirgenme potansiyelleri sırasıyla −0,76 V ve +0,34 V’tur. I. Zn anottur. II. Elektronlar Zn’den Cu’ya gider. III. Cu elektrodun kütlesi artar. Hangileri doğrudur?',['Yalnız I','I ve II','I ve III','II ve III','I, II ve III'],4,'Zn yükseltgenir, Cu²⁺ indirgenir. Elektronlar anottan katoda gider ve bakır birikir.'],
+  ['Fizik','AYT','Momentum','Zor','2 kg kütleli cisim 6 m/s hızla giderken duran 1 kg kütleli cisme tek boyutta esnek çarpıyor. İkinci cismin son hızı kaç m/s olur?',['2','4','6','8','10'],3,'Esnek çarpışmada v₂ = 2m₁v₁ / (m₁ + m₂) = 24/3 = 8 m/s.'],
+  ['Matematik','AYT','Trigonometri','Zor','sin(2x) = cos(x) denkleminin [0, 2π) aralığında kaç farklı gerçek çözümü vardır?',['1','2','3','4','5'],3,'cos(x)(2sin(x) − 1) = 0. cos(x) = 0 ve sin(x) = 1/2 denklemleri ikişer farklı çözüm verir.']
+];
+function practiceSeed(day){
+  return Math.round((Date.parse(day+'T12:00:00Z')-Date.parse(PRACTICE_START+'T12:00:00Z'))/86400000);
+}
+function practiceChoice(answer,wrong,seed){
+  const opts=[answer,...wrong].map(String);
+  for(let i=opts.length-1;i>0;i--){const j=((seed*(i+3)+i*7)% (i+1)+i+1)%(i+1);[opts[i],opts[j]]=[opts[j],opts[i]];}
+  return {options:opts,correct:opts.indexOf(String(answer))};
+}
+function dailyQuestions(day){
+  const n=practiceSeed(day);
+  if(n===0)return FIRST_SET.map((q,i)=>({id:'v1-'+i,subject:q[0],level:q[1],topic:q[2],difficulty:q[3],text:q[4],options:q[5],correct:q[6],explanation:q[7]}));
+  const s=Math.max(1,n),v=2+(s%89),w=3+(s%17),z=1+(s%11);
+  const numeric=(sub,level,topic,diff,text,answer,explain,unit='')=>{
+    const opts=practiceChoice(answer+unit,[-2,-1,1,2].map(d=>(answer+d)+unit),s+answer);
+    return [sub,level,topic,diff,text,opts.options,opts.correct,explain];
+  };
+  const concept=(sub,level,topic,diff,variants)=>{
+    const a=variants[s%variants.length],o=practiceChoice(a[1],a[2],s+topic.length);
+    return [sub,level,topic,diff,a[0],o.options,o.correct,a[3]];
+  };
+  const pairs=[];
+  for(let y=1;y<=v+2;y++)if((v+5-3*y)>0&&(v+5-3*y)%2===0)pairs.push(y);
+  const mol=v+2,volume=w,rate=10+5*(s%8),m1=z+1,m2=w+1,speed=(m1+m2)*(1+s%3);
+  const fractionOpts=practiceChoice('1/'+volume,['1/'+(volume+1),'1/'+(volume+2),String(volume),String(volume+1)],s);
+  const qs=[
+    concept('Biyoloji','TYT','Hücre ve enzim','Kolay',[
+      ['Bir enzim aynı ortamda art arda tepkimelere katılabilir. Bunun temel nedeni nedir?','Tepkimede net olarak harcanmaması',['Ürüne dönüşmesi','Sıcaklığı artırması','Her tepkimede tüketilmesi','Substrat olması'],'Enzimler katalizördür ve tepkime sonunda yeniden kullanılabilir.'],
+      ['Bitki hücresinin yoğun tuz çözeltisine konulmasıyla ilk olarak ne beklenir?','Hücreden su çıkması',['Hücreye su girmesi','Çeperin kaybolması','Tüm enzimlerin durması','Tuzun suya dönüşmesi'],'Su, su potansiyeli yüksek ortamdan düşük ortama geçer.'],
+      ['Ribozomun doğrudan görevi hangisidir?','Protein sentezi',['Yağ sindirimi','ATP depolama','Fotosentez','DNA eşlenmesi'],'Ribozomlarda protein sentezi gerçekleşir.']
+    ]),
+    concept('Kimya','TYT','Atom ve periyodik sistem','Kolay',[
+      ['Aynı elementin izotop atomlarında hangisi kesinlikle aynıdır?','Proton sayısı',['Nötron sayısı','Kütle numarası','Nötron/proton oranı','Atom kütlesi'],'İzotopların proton sayısı aynı, nötron sayıları farklıdır.'],
+      ['Aynı periyotta soldan sağa gidildikçe genel olarak ne olur?','Atom yarıçapı küçülür',['Proton sayısı azalır','Katman sayısı artar','Etkin çekirdek yükü azalır','Metalik özellik artar'],'Etkin çekirdek yükü arttığı için yarıçap genellikle küçülür.'],
+      ['Elektron alan nötr bir atom neye dönüşür?','Anyon',['Katyon','İzotop','Nötron','Nötr molekül'],'Elektron alan atom negatif yüklü olur.']
+    ]),
+    numeric('Fizik','TYT','Hareket','Orta',`Bir araç sabit ${v+5} m/s süratle ${w} saniye gidiyor. Aldığı yol kaç metredir?`,(v+5)*w,`Yol = sürat × zaman = ${v+5} × ${w} = ${(v+5)*w} m.`,' m'),
+    numeric('Matematik','TYT','Denklemler','Orta',`x ve y pozitif tam sayılar olmak üzere 2x + 3y = ${v+5} denkleminin kaç sıralı çözümü vardır?`,pairs.length,`y için uygun değerler ${pairs.join(', ')||'yok'} olur. Her biri tek bir pozitif x verir.`),
+    numeric('Biyoloji','AYT','Bağlı genler','Orta-zor',`Test çaprazlamasında 1000 yavrunun ${5*rate} ve ${5*rate} tanesi iki rekombinant fenotiptedir. Genler arası uzaklık yaklaşık kaç harita birimidir?`,rate,`Rekombinant oranı (2 × ${5*rate}) / 1000 = %${rate} olur.`),
+    ['Kimya','AYT','Derişim','Orta-zor',`${mol} mol çözünen içeren ${mol} L çözeltinin hacmi ${volume} katına çıkarılıyor. Son molar derişim kaç mol/L olur?`,fractionOpts.options,fractionOpts.correct,`Başlangıç derişimi 1 mol/L’dir. Hacim ${volume} katına çıkınca derişim 1/${volume} mol/L olur.`],
+    numeric('Fizik','AYT','Esnek çarpışma','Zor',`${m1} kg cisim ${speed} m/s hızla duran ${m2} kg cisme tek boyutta esnek çarpıyor. İkinci cismin son hızı kaç m/s olur?`,2*m1*speed/(m1+m2),`v₂ = 2m₁v₁ / (m₁ + m₂) = ${2*m1*speed/(m1+m2)} m/s.`,' m/s'),
+    numeric('Matematik','AYT','Türev','Zor',`f(x) = ${z}x³ − ${w}x² + ${v}x için f′(1) kaçtır?`,3*z-2*w+v,`f′(x) = ${3*z}x² − ${2*w}x + ${v}. x = 1 yazılırsa ${3*z-2*w+v} bulunur.`)
+  ];
+  return qs.map((q,i)=>({id:'v1-'+i,subject:q[0],level:q[1],topic:q[2],difficulty:q[3],text:q[4],options:q[5],correct:q[6],explanation:q[7]}));
+}
+
 const $=id=>document.getElementById(id);
 const dateKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const fromKey=k=>{const a=k.split('-').map(Number);return new Date(a[0],a[1]-1,a[2],12);};
@@ -100,6 +177,23 @@ const validDay=k=>/^\d{4}-\d{2}-\d{2}$/.test(k)&&dateKey(fromKey(k))===k;
 let S;
 try{S=normalize(JSON.parse(localStorage.getItem('yks')||'{}'));}catch(e){S=defaults();}
 let view='today',weekStart=monday(today()),subject='Matematik',timer={mode:'work',remaining:S.workMinutes*60,started:0,task:''};
+let focusTaskId='';
+let nativeEnabled=false;
+try{nativeEnabled=localStorage.getItem('mab-yks-native-live')==='on';}catch(e){}
+function nativeURL(action,r){
+  const p=new URLSearchParams({task:r.id,title:r.t+(r.k?' · '+r.k:''),started:String(r.at||0),goal:String(goalSeconds(r)),sound:S.soundEffects?'1':'0'});
+  return 'mabyks://'+action+'?'+p.toString();
+}
+function openNative(action,r){
+  if(!nativeEnabled||!r)return;
+  const a=E('a');a.href=nativeURL(action,r);a.target='_top';document.body.append(a);a.click();a.remove();
+}
+function applyNativeEvent(){
+  const ev=window.MAB_NATIVE_EVENT;
+  if(!ev||!Number.isFinite(ev.started)||!Number.isFinite(ev.ended)||ev.ended<ev.started||ev.ended>Date.now()+60000)return false;
+  const f=findTask(ev.task);if(!f||!f.row.at||Math.abs(f.row.at-ev.started)>1000)return false;
+  pauseWatch(f.row,ev.ended);window.MAB_NATIVE_EVENT=null;persist();return true;
+}
 const DESIGNS={
   obsidian:{name:'Obsidian Gold',desc:'Siyah ve altın · dengeli kontrol paneli'},
   aurora:{name:'Aurora Flow',desc:'Turkuaz ve mor · odak merkezli görünüm'},
@@ -230,28 +324,35 @@ function reconcileWatches(){
   active.slice(1).forEach(r=>pauseWatch(r,latest));return true;
 }
 function toggleWatch(r){
-  if(r.at){pauseWatch(r);playCue('stop');save();toast('Kronometre durduruldu');return;}
+  focusTaskId=r.id;
+  if(r.at){checkSessionGoals();pauseWatch(r);playCue('stop');save();toast('Kronometre durduruldu');if(nativeEnabled)openNative('stop',{...r,at:0});return;}
   if(timer.started)pauseTimer();
   pauseWatches();r.at=Date.now();playCue('start');save();toast('Kronometre başladı');
+  if(nativeEnabled){if(typeof syncNow==='function'&&cloudReady&&!cloudBusy)syncNow();openNative('start',r);}
 }
 function newTask(day,existing,thenStart){
   if(timer.started&&existing&&timer.task===existing.id)pauseTimer();
-  const initialMinutes=existing?Math.floor(rowSeconds(existing)/60):0;
+  const initialGoal=existing?Number(existing.goalSec)||S.workMinutes*60:S.workMinutes*60;
   const f=E('form'),grid=E('div','fields');f.append(grid);
   const d=field(grid,'Gün',input('date',day,{required:true}));
   const t=field(grid,'Ders',input('text',existing?existing.t:'Matematik',{required:true,maxLength:80}));
   const k=field(f,'Konu',input('text',existing?existing.k:'',{maxLength:160}));
   const book=field(f,'Kaynak / not',input('text',existing?existing.b:'',{maxLength:200}));
-  const mins=field(f,'Çalışılan süre (dakika)',input('number',initialMinutes,{min:0,max:100000,step:1,required:true}));
+  f.append(E('h3','','Oturum hedefi'));
+  const goalGrid=E('div','fields');f.append(goalGrid);
+  const hours=field(goalGrid,'Saat',input('number',Math.floor(initialGoal/3600),{min:0,max:24,step:1,required:true}));
+  const mins=field(goalGrid,'Dakika',input('number',Math.floor(initialGoal%3600/60),{min:0,max:59,step:1,required:true}));
   formActions(f,existing?'Değişiklikleri kaydet':'Planı ekle',()=>{
+    const goal=(Number(hours.value)*60+Number(mins.value))*60;
     if(!validDay(d.value)||!t.value.trim())return;
+    if(goal<60||goal>86400){toast('Hedef 1 dakika ile 24 saat arasında olmalı.');return;}
     let row=existing;
     if(row){const old=findTask(row.id);if(old){S.items[old.day]=rows(old.day).filter(r=>r.id!==row.id);}}
     else row={id:uid(),d:false,at:0};
-    Object.assign(row,{t:t.value.trim(),k:k.value.trim(),b:book.value.trim(),sec:existing&&Number(mins.value)===initialMinutes?rowSeconds(existing):Number(mins.value)*60,at:0});
+    Object.assign(row,{t:t.value.trim(),k:k.value.trim(),b:book.value.trim(),sec:existing?Number(existing.sec)||0:0,at:existing?Number(existing.at)||0:0,goalSec:goal,goalNotified:existing&&goal===initialGoal?!!existing.goalNotified:false});
     (S.items[d.value]||(S.items[d.value]=[])).push(row);
     $('dialog').close();save();toast('Plan kaydedildi');
-    if(thenStart){if(timer.started)pauseTimer();timer={mode:'work',remaining:S.workMinutes*60,started:0,task:row.id};startTimer(row.id);}
+    if(thenStart){focusTaskId=row.id;toggleWatch(row);switchView('focus');}
   });
   openDialog(existing?'Planı düzenle':'Yeni çalışma',f);
 }
@@ -271,6 +372,7 @@ function taskNode(r,day,compact){
   const watch=E('span','stopwatch'+(r.at?' running':''),watchText(rowSeconds(r)));
   watch.dataset.watchId=r.id;watch.setAttribute('aria-label','Oturum süresi');meta.append(watch);
   append(info,E('div','task-title',r.t+(r.k?' · '+r.k:'')),meta);
+  info.append(goalProgress(r));
   const a=E('div','task-actions');
   const go=B(r.at?'Durdur':rowSeconds(r)>0?'Devam':'Başlat',r.at?'watch-stop':'watch-start',()=>toggleWatch(r));
   append(a,go,B('Düzenle','ghost',()=>newTask(day,r,false)));
@@ -284,7 +386,9 @@ function todayIntro(title,sub){
   append(badge,E('small','','YKS'),E('strong','',days==null?'Tarih seç':days>=0?days+' gün':'Tarih geçti'));
   if(days==null)badge.title='Ayarlar bölümünden hedef tarihini seç';
   else badge.title=dateLabel(S.target);
-  n.append(badge);return n;
+  n.append(badge);
+  const holidays=specialDays(k);if(holidays.length)n.append(E('div','holiday-tag today-holiday',holidays.join(' · ')));
+  return n;
 }
 function goldToday(m){
   const k=today(),done=rows(k).filter(r=>r.d).length;
@@ -331,33 +435,72 @@ function weekView(m){
   m.append(intro('Haftalık plan',dateLabel(weekStart,{day:'numeric',month:'short'})+' – '+dateLabel(end,{day:'numeric',month:'short',year:'numeric'}),'Planlama'));
   const a=E('div','actions');append(a,B('‹ Önceki','ghost',()=>{weekStart=shift(weekStart,-7);render();}),B('Bu hafta','ghost',()=>{weekStart=monday(today());render();}),B('Sonraki ›','ghost',()=>{weekStart=shift(weekStart,7);render();}),B('Önceki haftayı kopyala','primary',()=>ask('Haftayı kopyala','Önceki haftanın çalışmaları bu haftaya eklenir. Aynı ders, konu ve kaynak tekrar eklenmez.',()=>{
     let n=0;for(let i=0;i<7;i++){const dest=shift(weekStart,i),src=shift(weekStart,i-7);rows(src).forEach(r=>{
-      if(!rows(dest).some(x=>x.t===r.t&&x.k===r.k&&x.b===r.b)){(S.items[dest]||(S.items[dest]=[])).push({id:uid(),t:r.t,k:r.k,b:r.b,d:false,sec:0,at:0});n++;}
+      if(!rows(dest).some(x=>x.t===r.t&&x.k===r.k&&x.b===r.b)){(S.items[dest]||(S.items[dest]=[])).push({id:uid(),t:r.t,k:r.k,b:r.b,d:false,sec:0,at:0,goalSec:r.goalSec||S.workMinutes*60,goalNotified:false});n++;}
     });}save();toast(n+' çalışma kopyalandı');
   },'Kopyala')));m.append(a,E('div','divider'));
   const grid=E('div','week-grid');
   for(let i=0;i<7;i++){
     const k=shift(weekStart,i),d=E('section','day'+(k===today()?' current':''));
     const h=E('div','section-head');append(h,E('h3','',dateLabel(k,{weekday:'long',day:'numeric'})),B('+','iconbtn',()=>newTask(k,null,false)));d.append(h);
+    const holidays=specialDays(k);if(holidays.length)d.append(E('div','holiday-tag',holidays.join(' · ')));
     d.append(E('small','',duration(daySeconds(k))));if(!rows(k).length)d.append(E('div','empty','Plan yok'));else rows(k).forEach(r=>d.append(taskNode(r,k,true)));
     grid.append(d);
   }m.append(grid);
 }
+function goalSeconds(r){return Math.max(60,Number(r.goalSec)||S.workMinutes*60);}
+function goalProgress(r){
+  const total=goalSeconds(r),elapsed=rowSeconds(r),box=E('div','goal-progress');
+  const label=E('small','',elapsed>=total?'Hedef tamamlandı':'Kalan '+watchText(total-elapsed));
+  label.dataset.goalRemaining=r.id;
+  const meter=E('div','meter'),fill=E('span');fill.dataset.goalFill=r.id;fill.style.width=Math.min(100,elapsed/total*100)+'%';meter.append(fill);
+  return append(box,label,meter);
+}
+function checkSessionGoals(){
+  let changed=false;
+  runningWatches().forEach(r=>{
+    if(!r.goalNotified&&rowSeconds(r)>=goalSeconds(r)){
+      r.goalNotified=true;changed=true;playCue('done');toast('Oturum hedefine ulaştın ✓');
+    }
+  });
+  if(changed)persist();
+}
+function refreshGoals(){
+  document.querySelectorAll('[data-goal-remaining]').forEach(n=>{
+    const f=findTask(n.dataset.goalRemaining);if(f){const left=goalSeconds(f.row)-rowSeconds(f.row);n.textContent=left<=0?'Hedef tamamlandı':'Kalan '+watchText(left);}
+  });
+  document.querySelectorAll('[data-goal-fill]').forEach(n=>{
+    const f=findTask(n.dataset.goalFill);if(f)n.style.width=Math.min(100,rowSeconds(f.row)/goalSeconds(f.row)*100)+'%';
+  });
+}
 function focusView(m){
-  m.append(intro('Odak seansı','Bir çalışmayı seç, süreyi başlat ve molalarını takip et.','Zamanlayıcı'));
-  const card=E('section','card timer'),mode=E('div','filters');
-  ['work','break'].forEach(v=>mode.append(B(v==='work'?'Çalışma':'Mola','chip'+(timer.mode===v?' active':''),()=>{
-    if(timer.started)pauseTimer();timer.mode=v;timer.remaining=(v==='work'?S.workMinutes:S.breakMinutes)*60;saveTimer();render();
-  })));mode.style.justifyContent='center';card.append(mode);
-  const face=E('div','clockface'),time=E('strong','',clockText(liveRemaining()));time.id='clock';append(face,time,E('small','',timer.mode==='work'?'Çalışma':'Mola'));card.append(face);
-  if(timer.mode==='work'){
-    const f=E('div','field');append(f,E('label','','Çalışma seç'));
-    const sel=E('select');const blank=E('option','','Çalışma seç veya yeni ekle');blank.value='';sel.append(blank);
-    Object.keys(S.items).sort().reverse().forEach(day=>rows(day).forEach(r=>{const o=E('option','',dateLabel(day,{day:'numeric',month:'short'})+' · '+r.t+' '+r.k);o.value=r.id;sel.append(o);}));
-    sel.value=timer.task||'';sel.disabled=!!timer.started;sel.onchange=()=>{if(timer.task!==sel.value)timer.remaining=S.workMinutes*60;timer.task=sel.value;saveTimer();render();};f.append(sel);card.append(f);
+  m.append(intro('Odak seansı','Çalışmanı seç, hedefini gör ve kronometreyi başlat.','Zamanlayıcı'));
+  const active=runningWatches()[0];if(active)focusTaskId=active.id;
+  if(!findTask(focusTaskId))focusTaskId=timer.task&&findTask(timer.task)?timer.task:'';
+  const card=E('section','card timer'),f=E('div','field');append(f,E('label','','Çalışma seç'));
+  const sel=E('select'),blank=E('option','','Çalışma seç');blank.value='';sel.append(blank);
+  Object.keys(S.items).sort().reverse().forEach(day=>rows(day).forEach(r=>{const o=E('option','',dateLabel(day,{day:'numeric',month:'short'})+' · '+r.t+' '+r.k);o.value=r.id;sel.append(o);}));
+  sel.value=focusTaskId;sel.onchange=()=>{
+    if(active&&active.id!==sel.value){checkSessionGoals();pauseWatch(active);persist();}
+    focusTaskId=sel.value;render();
+  };f.append(sel);card.append(f);
+  const found=findTask(focusTaskId),r=found&&found.row;
+  const face=E('div','clockface'),time=E('strong','',watchText(r?rowSeconds(r):0));
+  if(r)time.dataset.watchId=r.id;
+  append(face,time,E('small','','Geçen süre'));card.append(face);
+  if(r){card.append(E('p','hint','Oturum hedefi · '+watchText(goalSeconds(r))),goalProgress(r));}
+  const actions=E('div','actions');
+  const start=B(r&&r.at?'Durdur':'Başlat','primary',()=>{if(r)toggleWatch(r);});start.disabled=!r;
+  append(actions,start,B('+ Çalışma','ghost',()=>newTask(today(),null,true)));card.append(actions);m.append(card);
+  if(r&&r.at&&nativeEnabled){
+    const link=E('a','ghost','Kilit ekranında göster');link.href=nativeURL('start',r);link.target='_top';card.append(link);
   }
-  const a=E('div','actions');append(a,B(timer.started?'Duraklat':'Başlat','primary',()=>{if(timer.started){pauseTimer();render();}else startTimer();}),
-    B('Sıfırla','ghost',()=>{if(timer.started)pauseTimer();timer.remaining=(timer.mode==='work'?S.workMinutes:S.breakMinutes)*60;saveTimer();render();}),
-    B('+ Çalışma','ghost',()=>newTask(today(),null,true)));card.append(a);m.append(card);
+  const rest=E('section','card');append(rest,heading('Mola'),E('p','hint',S.breakMinutes+' dakikalık mola'));
+  rest.append(B(timer.mode==='break'&&timer.started?'Molayı duraklat':'Molayı başlat','ghost',()=>{
+    if(timer.mode==='break'&&timer.started){pauseTimer();render();return;}
+    if(timer.started)pauseTimer();timer={mode:'break',remaining:S.breakMinutes*60,started:0,task:''};startTimer();
+  }));
+  if(timer.mode==='break') {const clock=E('strong','break-clock',clockText(liveRemaining()));clock.id='clock';rest.append(clock);}
+  m.append(rest);
 }
 function topicList(sub){return [...(CATALOG[sub]||[]),...(S.extraTopics[sub]||[])];}
 const GEO_TOPICS={
@@ -397,6 +540,43 @@ function trackView(m){
   const meter=E('div','meter'),fill=E('span');fill.style.width=(list.length?count/list.length*100:0)+'%';meter.append(fill);card.append(meter);
   list.forEach(t=>{const l=E('label','topic'),c=input('checkbox','');c.checked=!!S.topics[prefix+t];c.onchange=()=>{S.topics[prefix+t]=c.checked;save();};append(l,c,E('span','',t));card.append(l);});m.append(card);
 }
+let practiceDay='';
+function practiceView(m){
+  const now=today(),day=validDay(practiceDay)&&practiceDay>=PRACTICE_START&&practiceDay<=now?practiceDay:now;
+  const qs=dailyQuestions(day),submitted=!!S.practiceResults[day];
+  m.append(intro('Günün soru seti','Her gün 4 TYT ve 4 AYT sayısal soru.','Günlük antrenman'));
+  const nav=E('div','card practice-nav'),date=input('date',day,{min:PRACTICE_START,max:now});
+  date.onchange=()=>{if(validDay(date.value)&&date.value>=PRACTICE_START&&date.value<=now){practiceDay=date.value;render();}};
+  append(nav,E('strong','',dateLabel(day)),date,B('Bugüne dön','ghost',()=>{practiceDay=now;render();}));
+  m.append(nav);
+  let correct=0,wrong=0,blank=0;
+  qs.forEach((q,i)=>{
+    const key=day+'|'+q.id,answer=S.practiceAnswers[key],has=Number.isInteger(answer)&&answer>=0&&answer<q.options.length;
+    if(submitted){if(!has)blank++;else if(answer===q.correct)correct++;else wrong++;}
+    const card=E('section','card question-card');
+    append(card,E('div','eyebrow',q.level+' · '+q.subject+' · '+q.difficulty),E('h3','',i+1+'. '+q.topic),E('p','question-text',q.text));
+    const options=E('div','question-options');
+    q.options.forEach((v,j)=>{
+      const selected=has&&answer===j,cls='answer-option'+(selected?' selected':'')+(submitted&&j===q.correct?' correct':'')+(submitted&&selected&&j!==q.correct?' incorrect':'');
+      const b=B(String.fromCharCode(65+j)+') '+v,cls,()=>{if(submitted)return;S.practiceAnswers[key]=j;save();});
+      b.disabled=submitted;b.setAttribute('aria-pressed',String(selected));options.append(b);
+    });card.append(options);
+    if(!submitted&&has)card.append(B('Boş bırak','ghost',()=>{delete S.practiceAnswers[key];save();}));
+    if(submitted)card.append(E('p','answer-explanation','Doğru cevap '+String.fromCharCode(65+q.correct)+' · '+q.explanation));
+    m.append(card);
+  });
+  const end=E('section','card');
+  if(submitted){
+    append(end,heading('Sonuç'),E('p','hint',correct+' doğru · '+wrong+' yanlış · '+blank+' boş'));
+    end.append(B('Seti yeniden çöz','ghost',()=>ask('Seti yeniden çöz','Bu günün önceki cevapları ve sonucu temizlenecek.',()=>{
+      qs.forEach(q=>delete S.practiceAnswers[day+'|'+q.id]);delete S.practiceResults[day];save();
+    },'Yeniden çöz')));
+  }else end.append(B('Cevaplarımı değerlendir','primary',()=>{
+    const count=qs.filter(q=>Number.isInteger(S.practiceAnswers[day+'|'+q.id])).length;
+    ask('Cevapları değerlendir',(qs.length-count)+' soru boş kalacak. Çözümler gösterilecek.',()=>{S.practiceResults[day]=true;save();playCue('done');},'Değerlendir');
+  }));
+  m.append(end);
+}
 function streak(){let n=0,k=today();if(!daySeconds(k))k=shift(k,-1);while(daySeconds(k)>0&&n<10000){n++;k=shift(k,-1);}return n;}
 function statsView(m){
   m.append(intro('İstatistikler','Son yedi gündeki çalışma süren ve hedeflerin.','İlerleme'));
@@ -422,10 +602,13 @@ function settings(){
   const effects=E('div','effect-settings');f.append(effects);
   function effectOption(label,checked){const l=E('label','topic'),c=input('checkbox','');c.checked=checked;append(l,c,E('span','',label));effects.append(l);return c;}
   const sound=effectOption('Ses efektleri',S.soundEffects),visual=effectOption('Görsel efektler',S.visualEffects);
+  const native=effectOption('iOS canlı etkinlik uygulamasını kullan',nativeEnabled);
+  effects.append(E('p','hint','Kilit ekranı ve Dynamic Island için maB YKS iOS eşlikçi uygulamasının kurulu olması gerekir.'));
   formActions(f,'Ayarları kaydet',()=>{
     if(!validDay(target.value))return;
     Object.assign(S,{target:target.value,workMinutes:+work.value,breakMinutes:+rest.value,dailyGoal:+daily.value,weeklyGoal:+weekly.value,soundEffects:sound.checked,visualEffects:visual.checked});
     applyEffectSettings();
+    nativeEnabled=native.checked;try{localStorage.setItem('mab-yks-native-live',nativeEnabled?'on':'off');}catch(e){}
     if(!timer.started){timer.remaining=(timer.mode==='work'?S.workMinutes:S.breakMinutes)*60;saveTimer();}
     $('dialog').close();save();toast('Ayarlar kaydedildi');
   });
@@ -450,16 +633,23 @@ function render(){
   applyEffectSettings();
   const m=$('main');m.replaceChildren();
   document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===view);b.setAttribute('aria-current',b.dataset.view===view?'page':'false');});
-  ({today:todayView,week:weekView,focus:focusView,track:trackView,stats:statsView}[view])(m);
+  ({today:todayView,week:weekView,focus:focusView,track:trackView,practice:practiceView,stats:statsView}[view])(m);
 }
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
 $('settingsBtn').onclick=settings;
 $('designBtn').onclick=designPicker;
 applyEffectSettings();
+if(timer.started&&timer.mode==='work'){
+  const old=findTask(timer.task),finished=liveRemaining()<=0;
+  pauseTimer();
+  if(old&&!old.row.at&&!finished)old.row.at=Date.now();
+  focusTaskId=old?old.row.id:'';timer={mode:'work',remaining:S.workMinutes*60,started:0,task:focusTaskId};saveTimer();persist();
+}
 if(reconcileWatches())persist();
 render();
 setInterval(()=>{
   if(timer.started&&liveRemaining()<=0){finishTimer();return;}
+  checkSessionGoals();refreshGoals();
   const clock=$('clock');if(clock)clock.textContent=clockText(liveRemaining());
   document.querySelectorAll('[data-watch-id]').forEach(n=>{
     const f=findTask(n.dataset.watchId);if(f)n.textContent=watchText(rowSeconds(f.row));
@@ -467,6 +657,7 @@ setInterval(()=>{
   document.querySelectorAll('[data-total-day]').forEach(n=>{n.textContent=studyTotalText(daySeconds(n.dataset.totalDay));});
 },1000);
 if(typeof startCloud==='function')startCloud();
+if(typeof cloudAvailable!=='function'||!cloudAvailable())applyNativeEvent();
 if('serviceWorker' in navigator && (location.hostname.endsWith('.github.io')||location.hostname==='127.0.0.1')){
   navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }
