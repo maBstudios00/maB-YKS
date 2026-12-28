@@ -321,7 +321,15 @@ function ask(title,message,action,label){
 function intro(title,sub,kicker){const n=E('div','intro');append(n,E('div','eyebrow',kicker||'maB çalışma alanı'),E('h1','',title),E('p','',sub));return n;}
 function heading(title,action){const h=E('div','section-head');append(h,E('h2','',title),action);return h;}
 function metric(label,value){const m=E('div','metric');append(m,E('small','',label),E('strong','',value));return m;}
-function switchView(v){view=v;render();window.scrollTo(0,0);}
+function switchView(v){
+  view=v;render();
+  try{
+    window.scrollTo(0,0);
+    if(window.matchMedia&&window.matchMedia('(max-width: 760px)').matches){
+      const main=$('main');if(main&&main.scrollIntoView)main.scrollIntoView({block:'start',behavior:'auto'});
+    }
+  }catch(e){}
+}
 function pauseTimer(){
   if(!timer.started)return;
   const left=liveRemaining(),spent=Math.max(0,timer.remaining-left);
@@ -671,9 +679,26 @@ function settings(){
 }
 function render(){
   applyEffectSettings();
-  const m=$('main');m.replaceChildren();
+  const m=$('main');
+  while(m.firstChild)m.removeChild(m.firstChild);
   document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===view);b.setAttribute('aria-current',b.dataset.view===view?'page':'false');});
-  ({today:todayView,week:weekView,focus:focusView,track:trackView,practice:practiceView,stats:statsView}[view])(m);
+  try{
+    ({today:todayView,week:weekView,focus:focusView,track:trackView,practice:practiceView,stats:statsView}[view])(m);
+  }catch(e){
+    while(m.firstChild)m.removeChild(m.firstChild);
+    const card=E('section','card startup-message');
+    append(card,E('h1','',view==='today'?'Bugün':'Ekran açılamadı'),E('p','hint','Bu ekran görüntülenirken bir sorun oluştu.'));
+    if(view==='today'){
+      const k=today();
+      try{
+        card.append(E('p','',k));
+        rows(k).forEach(r=>card.append(E('p','',String(r.t||'Çalışma')+(r.k?' · '+r.k:''))));
+        card.append(B('+ Çalışma ekle','primary',()=>newTask(k,null,false)));
+      }catch(ignored){}
+    }
+    card.append(B('Tekrar dene','ghost',()=>render()));m.append(card);
+  }
+  m.setAttribute('data-ready','yes');
 }
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
 $('settingsBtn').onclick=settings;

@@ -131,12 +131,23 @@ input[type=checkbox]{accent-color:var(--gold)}
       <button data-view="practice"><i>✎</i><span>Soru seti</span></button>
       <button data-view="stats"><i>▥</i><span>İstatistik</span></button>
     </nav>
-    <main id="main" tabindex="-1"></main>
+    <main id="main" tabindex="-1"><section class="card startup-message"><h1>Çalışma Planım</h1><p>Uygulama yükleniyor…</p><button class="ghost" type="button" onclick="location.reload()">Yeniden yükle</button></section></main>
   </div>
   <footer><span class="status" id="status" role="status">Bu cihazda kayıtlı</span><span>maB · YKS</span></footer>
 </div>
 <dialog id="dialog"><div id="dialogBody"></div></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
+<script>
+(function(){
+  function loadingHelp(){
+    var main=document.getElementById('main');
+    if(!main||main.getAttribute('data-ready')==='yes')return;
+    main.innerHTML='<section class="card startup-message"><h1>Uygulama yüklenemedi</h1><p>Bağlantını kontrol edip yeniden yüklemeyi dene.</p><button class="ghost" type="button" onclick="location.reload()">Yeniden yükle</button></section>';
+  }
+  window.setTimeout(loadingHelp,15000);
+  window.addEventListener('error',function(e){if(e.target&&e.target.tagName==='SCRIPT')loadingHelp();},true);
+})();
+</script>
 <script>function clone(x) { return JSON.parse(JSON.stringify(x)); }
 function defaults() {
   return {version:2,updated:0,topics:{},items:{},extraTopics:{},practiceAnswers:{},practiceResults:{},target:'2027-06-19',workMinutes:50,breakMinutes:10,dailyGoal:180,weeklyGoal:1260,soundEffects:true,visualEffects:true};
@@ -344,7 +355,15 @@ function ask(title,message,action,label){
 function intro(title,sub,kicker){const n=E('div','intro');append(n,E('div','eyebrow',kicker||'maB çalışma alanı'),E('h1','',title),E('p','',sub));return n;}
 function heading(title,action){const h=E('div','section-head');append(h,E('h2','',title),action);return h;}
 function metric(label,value){const m=E('div','metric');append(m,E('small','',label),E('strong','',value));return m;}
-function switchView(v){view=v;render();window.scrollTo(0,0);}
+function switchView(v){
+  view=v;render();
+  try{
+    window.scrollTo(0,0);
+    if(window.matchMedia&&window.matchMedia('(max-width: 760px)').matches){
+      const main=$('main');if(main&&main.scrollIntoView)main.scrollIntoView({block:'start',behavior:'auto'});
+    }
+  }catch(e){}
+}
 function pauseTimer(){
   if(!timer.started)return;
   const left=liveRemaining(),spent=Math.max(0,timer.remaining-left);
@@ -694,9 +713,26 @@ function settings(){
 }
 function render(){
   applyEffectSettings();
-  const m=$('main');m.replaceChildren();
+  const m=$('main');
+  while(m.firstChild)m.removeChild(m.firstChild);
   document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===view);b.setAttribute('aria-current',b.dataset.view===view?'page':'false');});
-  ({today:todayView,week:weekView,focus:focusView,track:trackView,practice:practiceView,stats:statsView}[view])(m);
+  try{
+    ({today:todayView,week:weekView,focus:focusView,track:trackView,practice:practiceView,stats:statsView}[view])(m);
+  }catch(e){
+    while(m.firstChild)m.removeChild(m.firstChild);
+    const card=E('section','card startup-message');
+    append(card,E('h1','',view==='today'?'Bugün':'Ekran açılamadı'),E('p','hint','Bu ekran görüntülenirken bir sorun oluştu.'));
+    if(view==='today'){
+      const k=today();
+      try{
+        card.append(E('p','',k));
+        rows(k).forEach(r=>card.append(E('p','',String(r.t||'Çalışma')+(r.k?' · '+r.k:''))));
+        card.append(B('+ Çalışma ekle','primary',()=>newTask(k,null,false)));
+      }catch(ignored){}
+    }
+    card.append(B('Tekrar dene','ghost',()=>render()));m.append(card);
+  }
+  m.setAttribute('data-ready','yes');
 }
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
 $('settingsBtn').onclick=settings;
