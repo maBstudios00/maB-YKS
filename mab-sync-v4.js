@@ -700,7 +700,17 @@ function render(){
   }
   m.setAttribute('data-ready','yes');
 }
-document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
+function setMobileMenu(open,restoreFocus){
+  const btn=$('mobileMenuBtn'),panel=$('mobilePanel');
+  if(!btn||!panel)return;
+  panel.hidden=!open;btn.setAttribute('aria-expanded',String(open));
+  btn.setAttribute('aria-label',open?'Bölüm menüsünü kapat':'Bölüm menüsünü aç');
+  if(restoreFocus)btn.focus();
+}
+$('mobileMenuBtn').onclick=()=>setMobileMenu($('mobilePanel').hidden,false);
+document.addEventListener('click',e=>{if(!$('mobileMenu').contains(e.target))setMobileMenu(false,false);});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('mobilePanel').hidden)setMobileMenu(false,true);});
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{setMobileMenu(false,false);switchView(b.dataset.view);});
 $('settingsBtn').onclick=settings;
 $('designBtn').onclick=designPicker;
 applyEffectSettings();

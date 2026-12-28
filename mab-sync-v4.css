@@ -115,3 +115,20 @@ input[type=checkbox]{accent-color:var(--gold)}
   .task-actions{grid-column:2;justify-content:flex-start}
   .top .actions{flex-wrap:nowrap}
 }
+.mobile-menu{display:none}
+@media(max-width:760px){
+  .top{height:auto;min-height:70px;align-items:flex-start;padding:12px 0;position:relative;z-index:5}
+  .brand-stack{min-width:0}
+  .mobile-menu{display:block;position:relative;width:max-content;margin-top:8px}
+  .mobile-menu-btn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--gold);padding:6px 11px;font-size:13px;font-weight:700}
+  .mobile-menu-btn span{font-size:18px;line-height:1}
+  .mobile-menu-btn[aria-expanded=true]{border-color:var(--gold)}
+  .layout>.nav{display:none}
+  .mobile-panel{position:absolute;top:calc(100% + 7px);left:0;z-index:10;display:grid;gap:3px;width:210px;max-width:calc(100vw - 36px);max-height:60vh;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:16px;background:var(--panel);box-shadow:0 12px 36px #0009;animation:menu-open .16s ease-out;transform-origin:top left}
+  .mobile-panel[hidden]{display:none!important}
+  .mobile-panel button{display:flex;align-items:center;gap:10px;text-align:left;background:transparent;border:1px solid transparent;border-radius:10px;padding:10px 12px;color:var(--muted);font-weight:600}
+  .mobile-panel button i{font-style:normal;width:20px;text-align:center;font-size:17px}
+  .mobile-panel button.active{color:var(--gold);background:var(--raised);border-color:var(--line)}
+}
+@keyframes menu-open{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(prefers-reduced-motion:reduce){.mobile-panel{animation:none}}
