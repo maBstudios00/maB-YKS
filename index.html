@@ -56,6 +56,10 @@ footer{border-top:1px solid var(--line);display:flex;justify-content:space-betwe
   [data-theme=paper] .nav{background:var(--panel)}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+.stopwatch{font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:.04em;color:var(--text)}
+.stopwatch.running{color:var(--gold)}
+.watch-start,.watch-stop{border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-weight:700;background:var(--raised);color:var(--gold)}
+.watch-stop{border-color:var(--gold);background:var(--panel)}
 .empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}.empty button{margin-top:0}
 [data-theme=paper] .meter{background:#ded3bd}
 [data-theme=paper] #toast{background:#453a2c;color:#fff6e5;border-color:#80694e}
@@ -154,11 +158,12 @@ function syncNow(){
         const merged=mergeStudy(remote,sent,S);
         const changed=!equal(merged,S);
         S=merged;cloudBase=remote;
+        const reconciled=typeof reconcileWatches==='function'&&reconcileWatches();
         let cached=true;
         try{localStorage.setItem('yks',JSON.stringify(S));localStorage.setItem(CLOUD_BASE_KEY,JSON.stringify(cloudBase));}catch(e){cached=false;}
         cloudBusy=false;status(cached?'Google bulutu ile eşitlendi':'Google bulutu ile eşitlendi · yerel kayıt kullanılamıyor',!cached);
-        if(changed)render();
-        if(cloudDirty||!equal(S,remote))scheduleCloud();
+        if(changed||reconciled)render();
+        if(cloudDirty||reconciled||!equal(S,remote))scheduleCloud();
       };
       if($('dialog').open){$('dialog').addEventListener('close',apply,{once:true});}else apply();
     }catch(e){cloudBusy=false;status('Eşitleme tamamlanamadı · tekrar denenecek',true);}
@@ -260,28 +265,53 @@ function finishTimer(){
 }
 function startTimer(id){
   if(timer.started)pauseTimer();
+  if(pauseWatches())persist();
   if(id){const changed=timer.task!==id;timer.task=id;if(changed||timer.mode!=='work'||timer.remaining<=0){timer.mode='work';timer.remaining=S.workMinutes*60;}}
   if(timer.mode==='work'&&!findTask(timer.task)){newTask(today(),null,true);return;}
   if(timer.remaining<=0)timer.remaining=(timer.mode==='work'?S.workMinutes:S.breakMinutes)*60;
   timer.started=Date.now();saveTimer();switchView('focus');
 }
-function stopLegacy(){
-  Object.values(S.items).forEach(list=>list.forEach(r=>{if(r.at){r.sec=rowSeconds(r);r.at=0;}}));
+function watchText(seconds){
+  const s=Math.max(0,Math.floor(seconds||0)),h=Math.floor(s/3600),m=Math.floor(s%3600/60),v=s%60;
+  return (h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(v).padStart(2,'0');
+}
+function runningWatches(){
+  return Object.values(S.items).reduce((all,list)=>all.concat(list.filter(r=>r.at)),[]);
+}
+function pauseWatch(r,when){
+  if(!r.at)return false;
+  r.sec=(Number(r.sec)||0)+Math.max(0,Math.floor(((when||Date.now())-r.at)/1000));
+  r.at=0;return true;
+}
+function pauseWatches(){
+  let changed=false;runningWatches().forEach(r=>{if(pauseWatch(r))changed=true;});return changed;
+}
+function reconcileWatches(){
+  const active=runningWatches().sort((a,b)=>b.at-a.at);
+  if(active.length<2)return false;
+  const latest=active[0].at;
+  active.slice(1).forEach(r=>pauseWatch(r,latest));return true;
+}
+function toggleWatch(r){
+  if(r.at){pauseWatch(r);save();toast('Kronometre durduruldu');return;}
+  if(timer.started)pauseTimer();
+  pauseWatches();r.at=Date.now();save();toast('Kronometre başladı');
 }
 function newTask(day,existing,thenStart){
   if(timer.started&&existing&&timer.task===existing.id)pauseTimer();
+  const initialMinutes=existing?Math.floor(rowSeconds(existing)/60):0;
   const f=E('form'),grid=E('div','fields');f.append(grid);
   const d=field(grid,'Gün',input('date',day,{required:true}));
   const t=field(grid,'Ders',input('text',existing?existing.t:'Matematik',{required:true,maxLength:80}));
   const k=field(f,'Konu',input('text',existing?existing.k:'',{maxLength:160}));
   const book=field(f,'Kaynak / not',input('text',existing?existing.b:'',{maxLength:200}));
-  const mins=field(f,'Çalışılan süre (dakika)',input('number',existing?Math.floor(rowSeconds(existing)/60):0,{min:0,max:100000,step:1,required:true}));
+  const mins=field(f,'Çalışılan süre (dakika)',input('number',initialMinutes,{min:0,max:100000,step:1,required:true}));
   formActions(f,existing?'Değişiklikleri kaydet':'Planı ekle',()=>{
     if(!validDay(d.value)||!t.value.trim())return;
     let row=existing;
     if(row){const old=findTask(row.id);if(old){S.items[old.day]=rows(old.day).filter(r=>r.id!==row.id);}}
     else row={id:uid(),d:false,at:0};
-    Object.assign(row,{t:t.value.trim(),k:k.value.trim(),b:book.value.trim(),sec:existing&&Number(mins.value)===Math.floor(rowSeconds(existing)/60)?rowSeconds(existing):Number(mins.value)*60,at:0});
+    Object.assign(row,{t:t.value.trim(),k:k.value.trim(),b:book.value.trim(),sec:existing&&Number(mins.value)===initialMinutes?rowSeconds(existing):Number(mins.value)*60,at:0});
     (S.items[d.value]||(S.items[d.value]=[])).push(row);
     $('dialog').close();save();toast('Plan kaydedildi');
     if(thenStart){if(timer.started)pauseTimer();timer={mode:'work',remaining:S.workMinutes*60,started:0,task:row.id};startTimer(row.id);}
@@ -297,11 +327,16 @@ function removeTask(id){
 }
 function taskNode(r,day,compact){
   const n=E('div','task'+(r.d?' done':''));
-  const check=B(r.d?'✓':'','check',()=>{if(timer.task===r.id&&timer.started)pauseTimer();r.d=!r.d;save();});
+  const check=B(r.d?'✓':'','check',()=>{if(timer.task===r.id&&timer.started)pauseTimer();if(r.at)pauseWatch(r);r.d=!r.d;save();});
   check.setAttribute('aria-label',r.d?'Tamamlanmadı olarak işaretle':'Tamamlandı olarak işaretle');
-  const info=E('div','task-info');append(info,E('div','task-title',r.t+(r.k?' · '+r.k:'')),E('div','task-meta',[r.b,duration(rowSeconds(r))].filter(Boolean).join(' · ')));
+  const info=E('div','task-info'),meta=E('div','task-meta');
+  if(r.b)meta.append(E('span','',r.b+' · '));
+  const watch=E('span','stopwatch'+(r.at?' running':''),watchText(rowSeconds(r)));
+  watch.dataset.watchId=r.id;watch.setAttribute('aria-label','Oturum süresi');meta.append(watch);
+  append(info,E('div','task-title',r.t+(r.k?' · '+r.k:'')),meta);
   const a=E('div','task-actions');
-  append(a,B('▶','iconbtn',()=>startTimer(r.id)),B('Düzenle','ghost',()=>newTask(day,r,false)));
+  const go=B(r.at?'Durdur':rowSeconds(r)>0?'Devam':'Başlat',r.at?'watch-stop':'watch-start',()=>toggleWatch(r));
+  append(a,go,B('Düzenle','ghost',()=>newTask(day,r,false)));
   if(!compact)a.append(B('Sil','ghost',()=>removeTask(r.id)));
   return append(n,check,info,a);
 }
@@ -450,11 +485,14 @@ function render(){
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
 $('settingsBtn').onclick=settings;
 $('designBtn').onclick=designPicker;
-if(Object.values(S.items).some(list=>list.some(r=>r.at))){stopLegacy();persist();}
+if(reconcileWatches())persist();
 render();
 setInterval(()=>{
   if(timer.started&&liveRemaining()<=0){finishTimer();return;}
   const clock=$('clock');if(clock)clock.textContent=clockText(liveRemaining());
+  document.querySelectorAll('[data-watch-id]').forEach(n=>{
+    const f=findTask(n.dataset.watchId);if(f)n.textContent=watchText(rowSeconds(f.row));
+  });
 },1000);
 if(typeof startCloud==='function')startCloud();
 if('serviceWorker' in navigator && (location.hostname.endsWith('.github.io')||location.hostname==='127.0.0.1')){
