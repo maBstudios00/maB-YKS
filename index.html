@@ -56,6 +56,15 @@ footer{border-top:1px solid var(--line);display:flex;justify-content:space-betwe
   [data-theme=paper] .nav{background:var(--panel)}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}.empty button{margin-top:0}
+[data-theme=paper] .meter{background:#ded3bd}
+[data-theme=paper] #toast{background:#453a2c;color:#fff6e5;border-color:#80694e}
+[data-theme=paper] .primary:hover{background:#803e28}
+.nav button,.primary,.ghost,.quiet,.chip,.iconbtn,.design-option{transition:background-color .16s,border-color .16s,transform .16s}
+.primary:active,.ghost:active,.chip:active,.iconbtn:active{transform:scale(.97)}
+[data-theme=obsidian] .hero:after{animation:gold-glow 5s ease-in-out infinite alternate}
+@keyframes gold-glow{from{opacity:.55;transform:scale(.96)}to{opacity:1;transform:scale(1.06)}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -250,7 +259,7 @@ function finishTimer(){
 }
 function startTimer(id){
   if(timer.started)pauseTimer();
-  if(id){timer.task=id;if(timer.mode!=='work'||timer.remaining<=0){timer.mode='work';timer.remaining=S.workMinutes*60;}}
+  if(id){const changed=timer.task!==id;timer.task=id;if(changed||timer.mode!=='work'||timer.remaining<=0){timer.mode='work';timer.remaining=S.workMinutes*60;}}
   if(timer.mode==='work'&&!findTask(timer.task)){newTask(today(),null,true);return;}
   if(timer.remaining<=0)timer.remaining=(timer.mode==='work'?S.workMinutes:S.breakMinutes)*60;
   timer.started=Date.now();saveTimer();switchView('focus');
@@ -274,7 +283,7 @@ function newTask(day,existing,thenStart){
     Object.assign(row,{t:t.value.trim(),k:k.value.trim(),b:book.value.trim(),sec:existing&&Number(mins.value)===Math.floor(rowSeconds(existing)/60)?rowSeconds(existing):Number(mins.value)*60,at:0});
     (S.items[d.value]||(S.items[d.value]=[])).push(row);
     $('dialog').close();save();toast('Plan kaydedildi');
-    if(thenStart){timer={mode:'work',remaining:S.workMinutes*60,started:0,task:row.id};startTimer(row.id);}
+    if(thenStart){if(timer.started)pauseTimer();timer={mode:'work',remaining:S.workMinutes*60,started:0,task:row.id};startTimer(row.id);}
   });
   openDialog(existing?'Planı düzenle':'Yeni çalışma',f);
 }
@@ -366,7 +375,7 @@ function focusView(m){
     const f=E('div','field');append(f,E('label','','Çalışma seç'));
     const sel=E('select');const blank=E('option','','Çalışma seç veya yeni ekle');blank.value='';sel.append(blank);
     Object.keys(S.items).sort().reverse().forEach(day=>rows(day).forEach(r=>{const o=E('option','',dateLabel(day,{day:'numeric',month:'short'})+' · '+r.t+' '+r.k);o.value=r.id;sel.append(o);}));
-    sel.value=timer.task||'';sel.disabled=!!timer.started;sel.onchange=()=>{timer.task=sel.value;saveTimer();};f.append(sel);card.append(f);
+    sel.value=timer.task||'';sel.disabled=!!timer.started;sel.onchange=()=>{if(timer.task!==sel.value)timer.remaining=S.workMinutes*60;timer.task=sel.value;saveTimer();render();};f.append(sel);card.append(f);
   }
   const a=E('div','actions');append(a,B(timer.started?'Duraklat':'Başlat','primary',()=>{if(timer.started){pauseTimer();render();}else startTimer();}),
     B('Sıfırla','ghost',()=>{if(timer.started)pauseTimer();timer.remaining=(timer.mode==='work'?S.workMinutes:S.breakMinutes)*60;saveTimer();render();}),
