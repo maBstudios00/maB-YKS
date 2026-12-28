@@ -125,6 +125,7 @@ function practiceSeed(day){
 }
 function practiceChoice(answer,wrong,seed){
   const opts=[answer,...wrong].map(String);
+  seed=Number.isInteger(seed)?seed:Math.round(seed*1000);
   for(let i=opts.length-1;i>0;i--){const j=((seed*(i+3)+i*7)% (i+1)+i+1)%(i+1);[opts[i],opts[j]]=[opts[j],opts[i]];}
   return {options:opts,correct:opts.indexOf(String(answer))};
 }
@@ -133,7 +134,9 @@ function dailyQuestions(day){
   if(n===0)return FIRST_SET.map((q,i)=>({id:'v1-'+i,subject:q[0],level:q[1],topic:q[2],difficulty:q[3],text:q[4],options:q[5],correct:q[6],explanation:q[7]}));
   const s=Math.max(1,n),v=2+(s%89),w=3+(s%17),z=1+(s%11);
   const numeric=(sub,level,topic,diff,text,answer,explain,unit='')=>{
-    const opts=practiceChoice(answer+unit,[-2,-1,1,2].map(d=>(answer+d)+unit),s+answer);
+    const offsets=answer>=0&&answer<2?[1,2,3,4]:[-2,-1,1,2];
+    const rounded=n=>Math.round(n*1000000)/1000000;
+    const opts=practiceChoice(rounded(answer)+unit,offsets.map(d=>rounded(answer+d)+unit),s+answer);
     return [sub,level,topic,diff,text,opts.options,opts.correct,explain];
   };
   const concept=(sub,level,topic,diff,variants)=>{
@@ -162,7 +165,44 @@ function dailyQuestions(day){
     numeric('Fizik','AYT','Esnek çarpışma','Zor',`${m1} kg cisim ${speed} m/s hızla duran ${m2} kg cisme tek boyutta esnek çarpıyor. İkinci cismin son hızı kaç m/s olur?`,2*m1*speed/(m1+m2),`v₂ = 2m₁v₁ / (m₁ + m₂) = ${2*m1*speed/(m1+m2)} m/s.`,' m/s'),
     numeric('Matematik','AYT','Türev','Zor',`f(x) = ${z}x³ − ${w}x² + ${v}x için f′(1) kaçtır?`,3*z-2*w+v,`f′(x) = ${3*z}x² − ${2*w}x + ${v}. x = 1 yazılırsa ${3*z-2*w+v} bulunur.`)
   ];
-  return qs.map((q,i)=>({id:'v1-'+i,subject:q[0],level:q[1],topic:q[2],difficulty:q[3],text:q[4],options:q[5],correct:q[6],explanation:q[7]}));
+  const single=(sub,level,topic,diff,text,answer,wrong,explain)=>{
+    const o=practiceChoice(answer,wrong,s+topic.length);
+    return [sub,level,topic,diff,text,o.options,o.correct,explain];
+  };
+  const rotations={
+    1:()=>[
+      single('Biyoloji','TYT','Hücre zarı','Kolay','Seçici geçirgen hücre zarı için hangisi doğrudur?','Maddelerin geçişini düzenler',['Tüm maddeleri geçirir','Yalnız DNA’yı geçirir','Hücre duvarıyla aynıdır','Her zaman su geçişini engeller'],'Hücre zarı madde alışverişini seçici biçimde düzenler.'),
+      single('Kimya','TYT','Kimyasal bağlar','Kolay','NaCl bileşiğinde baskın bağ türü hangisidir?','İyonik bağ',['Apolar kovalent bağ','Metalik bağ','Hidrojen bağı','London etkileşimi'],'Na⁺ ve Cl⁻ iyonları arasındaki elektrostatik çekim iyonik bağı oluşturur.'),
+      numeric('Fizik','TYT','Newton yasaları','Orta',`${w} kg kütleli cisme ${w*(z+1)} N net kuvvet uygulanıyor. İvmesi kaç m/s² olur?`,z+1,`a = F/m = ${w*(z+1)}/${w} = ${z+1} m/s².`,' m/s²'),
+      numeric('Matematik','TYT','Yüzde problemleri','Orta',`${20*w} TL’lik ürünün fiyatına %${10*z} indirim yapılıyor. İndirim tutarı kaç TL’dir?`,2*w*z,`İndirim = ${20*w} × ${10*z}/100 = ${2*w*z} TL.`,' TL'),
+      numeric('Biyoloji','AYT','Protein sentezi','Orta-zor',`${w} amino asitli bir proteinin sentezinde, durdurma kodonu da sayılırsa mRNA’da en az kaç kodon gerekir?`,w+1,`Her amino asit için bir kodon ve ayrıca bir durdurma kodonu gerekir. Toplam ${w+1}.`),
+      single('Kimya','AYT','İdeal gazlar','Orta-zor',`${w} mol ideal gazın sıcaklığı sabitken basıncı ${z+1} katına çıkıyor. Son hacim ilk hacmin kaçta kaçı olur?`,'1/'+(z+1),['1/'+(z+2),'1/'+(z+3),String(z+1),String(z+2)],`Boyle yasasına göre son hacim ilk hacmin 1/${z+1}’idir.`),
+      numeric('Fizik','AYT','İş ve enerji','Zor',`${w} kg kütleli cismin sürati 2 m/s’den ${2*z+2} m/s’ye çıkıyor. Kinetik enerji değişimi kaç joule olur?`,w*((2*z+2)**2-4)/2,`ΔE = m(v² − v₀²)/2 = ${w} × (${(2*z+2)**2} − 4)/2 = ${w*((2*z+2)**2-4)/2} J.`,' J'),
+      numeric('Matematik','AYT','İntegral','Zor',`f(x) = ${3*z}x² için 0 ile ${w} arasında belirli integral kaçtır?`,z*w**3,`Bir asal fonksiyon z·x³ biçimindedir. Sonuç ${z} × ${w}³ = ${z*w**3}.`)
+    ],
+    2:()=>[
+      numeric('Biyoloji','TYT','Hücre bölünmesi','Kolay',`2n = ${2*w} kromozomlu bir hücre mitozu tamamlıyor. Oluşan her hücrede kaç kromozom bulunur?`,2*w,'Mitozda kromozom sayısı korunur.'),
+      single('Kimya','TYT','Mol kavramı','Kolay','Bir mol herhangi bir saf maddede tanecik sayısı hangisidir?','Avogadro sayısı',['Atom numarası','Kütle numarası','Proton sayısı','Yoğunluk'],'Bir mol, Avogadro sayısı kadar tanecik içerir.'),
+      numeric('Fizik','TYT','Basınç','Orta',`${w*10} N kuvvet ${w} m² yüzeye dik uygulanıyor. Basınç kaç Pa olur?`,10,'Basınç = kuvvet / alan = 10 Pa.',' Pa'),
+      numeric('Matematik','TYT','Sayı örüntüleri','Orta',`İlk sayısı ${z} olan örüntüde her adımda ${w} ekleniyor. Örüntünün ${v}. terimi kaçtır?`,z+(v-1)*w,`İlk sayıdan sonra ${v-1} kez ${w} eklenir. Sonuç ${z+(v-1)*w}.`),
+      single('Biyoloji','AYT','Kalıtım','Orta-zor','Tam baskınlıkta Aa × Aa çaprazlamasında çekinik fenotipli yavru olasılığı nedir?','%25',['%0','%50','%75','%100'],'Genotipler AA, Aa, Aa ve aa olur. Dört olasılıktan biri aa’dır.'),
+      single('Kimya','AYT','Kimyasal denge','Orta-zor','Ekzotermik bir tepkimede sıcaklık artırılırsa denge hangi yöne kayar?','Girenler yönüne',['Ürünler yönüne','Her zaman değişmeden kalır','Yalnız katalizöre bağlıdır','Tepkime durur'],'Sistem eklenen ısıyı azaltacak yönde, yani endotermik yöne kayar.'),
+      numeric('Fizik','AYT','Elektriksel kuvvet','Zor',`İki noktasal yük arasındaki kuvvet ${z*z} N’dur. Yükler sabitken aralarındaki uzaklık ${z} katına çıkarılırsa yeni kuvvet kaç N olur?`,1,`Coulomb kuvveti uzaklığın karesiyle ters orantılıdır. ${z*z}/${z*z} = 1 N.`,' N'),
+      numeric('Matematik','AYT','Logaritma','Zor',`log₂(${2**z}) + log₂(${2**w}) kaçtır?`,z+w,`Logaritmalar sırasıyla ${z} ve ${w} olduğundan toplam ${z+w} olur.`)
+    ],
+    3:()=>[
+      single('Biyoloji','TYT','Ekosistem','Kolay','Ekosistemde üreticilerin temel görevi hangisidir?','İnorganik maddelerden organik madde üretmek',['Tüm oksijeni tüketmek','Yalnız hayvanları parçalamak','Mineralleri yok etmek','Her zaman etçil beslenmek'],'Üreticiler fotosentez veya kemosentezle organik madde sentezleyebilir.'),
+      numeric('Kimya','TYT','Çözeltiler','Kolay',`${w*10} g tuz ile ${w*90} g su karıştırılıyor. Kütlece yüzde derişim kaçtır?`,10,'Tuzun kütlesi toplam çözeltinin %10’udur.',' %'),
+      numeric('Fizik','TYT','Isı','Orta',`${w} g suyun sıcaklığı ${z} °C artırılıyor. Öz ısı 4,2 J/(g·°C) ise alınan ısı kaç J olur?`,Math.round(w*z*42)/10,`Q = m·c·ΔT = ${w} × 4,2 × ${z} = ${Math.round(w*z*42)/10} J.`,' J'),
+      numeric('Matematik','TYT','Üçgende alan','Orta',`Tabanı ${2*w} cm, bu tabana ait yüksekliği ${z} cm olan üçgenin alanı kaç cm²’dir?`,w*z,`Alan = taban × yükseklik / 2 = ${w*z} cm².`,' cm²'),
+      numeric('Biyoloji','AYT','DNA eşlenmesi','Orta-zor',`Çift zincirli bir DNA molekülü art arda ${z} kez eşleniyor. Başlangıçta bir molekül varsa sonunda kaç DNA molekülü oluşur?`,2**z,`Her eşlenmede sayı iki katına çıkar. 2^${z} = ${2**z}.`),
+      numeric('Kimya','AYT','Asit ve bazlar','Orta-zor',`Tam iyonlaşan kuvvetli tek protonlu bir asit çözeltisinde [H⁺] = 10^−${1+z%4} mol/L. pH kaçtır?`,1+z%4,`pH = −log[H⁺] = ${1+z%4}.`),
+      numeric('Fizik','AYT','Mekanik enerji','Zor',`${w} kg cisim yerden ${z} m yüksektedir. g = 10 m/s² alınırsa yere göre potansiyel enerjisi kaç J’dür?`,10*w*z,`Eₚ = mgh = ${w} × 10 × ${z} = ${10*w*z} J.`,' J'),
+      numeric('Matematik','AYT','Kombinasyon','Zor',`${z+2} kişilik bir gruptan 2 kişi kaç farklı şekilde seçilebilir?`,(z+2)*(z+1)/2,`C(n,2) = n(n−1)/2 = ${(z+2)*(z+1)/2}.`)
+    ]
+  };
+  const rotation=s%4;
+  return (rotation?rotations[rotation]():qs).map((q,i)=>({id:'v1-'+i,subject:q[0],level:q[1],topic:q[2],difficulty:q[3],text:q[4],options:q[5],correct:q[6],explanation:q[7]}));
 }
 
 const $=id=>document.getElementById(id);
